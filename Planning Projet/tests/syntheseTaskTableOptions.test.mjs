@@ -588,3 +588,140 @@ test("tableau redessiné de proche en proche : identique à un tableau neuf, sur
     assert.deepEqual(snapshot(bodyOf(host)), snapshot(bodyOf(fresh.host)), `changement ${step} (n° ${index})`);
   }
 });
+
+/* ---------- Lignes hors écran ignorées par le navigateur ----------
+   Changer la largeur d'une colonne change des variables CSS dont dépendent toutes les lignes :
+   sans cela, le navigateur refait le style et la mise en page des 1 300 lignes d'un grand projet
+   à chaque mouvement de souris. Avec `content-visibility: auto`, il saute les lignes hors écran. */
+
+// Corps de la règle CSS écrite en début de ligne avec exactement ce sélecteur ("" si absente).
+const ruleBody = (selector) => {
+  const start = css.indexOf(`\n${selector} {`);
+  if (start < 0) return "";
+  const open = css.indexOf("{", start);
+  return css.slice(open + 1, css.indexOf("}", open));
+};
+
+test("lignes du corps : le navigateur saute le style et la mise en page des lignes hors écran", () => {
+  const rule = ruleBody(".stt-body > .stt-line");
+  assert.match(rule, /content-visibility:\s*auto;/);
+  // Une ligne sautée garde sa hauteur : le défilement et l'alignement avec le Gantt ne bougent pas.
+  assert.match(rule, /contain-intrinsic-size:\s*auto var\(--stt-row-height\);/);
+});
+
+test("en-tête collant : jamais sauté, il reste au-dessus des lignes", () => {
+  const head = ruleBody(".stt-line--head");
+  assert.doesNotMatch(head, /content-visibility/);
+});
+
+/* ---------- Gantt tenu pendant le glisser d'une colonne ou du séparateur ----------
+   Chaque mouvement change la largeur du Gantt ; le redessiner à chaque fois fige l'écran sur un
+   grand projet. Le tableau le tient du premier au dernier mouvement, puis le relâche une fois,
+   après avoir posé la largeur finale. */
+
+function makeTableWithGanttLog() {
+  const log = [];
+  const made = makeTable({}, {
+    createGantt: () => ({
+      render() {},
+      resize: () => log.push("resize"),
+      hold: () => log.push("hold"),
+      release: () => log.push("release"),
+    }),
+  });
+  return { ...made, log };
+}
+
+const noop = () => {};
+
+function assertHeldDuringDrag(log) {
+  assert.equal(log[0], "hold", `tenu dès le début : ${log.join(", ")}`);
+  assert.equal(log.at(-1), "release", `relâché à la fin, après la largeur finale : ${log.join(", ")}`);
+  assert.equal(log.filter((entry) => entry === "release").length, 1);
+  assert.ok(log.length > 3 && log.slice(1, -1).every((entry) => entry === "resize"), log.join(", "));
+}
+
+test("glisser la bordure d'une colonne : Gantt tenu pendant tout le glisser, relâché une fois", () => {
+  const { host, table, log } = makeTableWithGanttLog();
+  table.render([taskLine()], { editable: true });
+  log.length = 0;
+  const handle = host.querySelector('.stt-col-resize[data-field="duration"]');
+  dispatch(handle, "pointerdown", { button: 0, pointerId: 4, clientX: 300, preventDefault: noop, stopPropagation: noop });
+  dispatch(handle, "pointermove", { pointerId: 4, buttons: 1, clientX: 320 });
+  dispatch(handle, "pointermove", { pointerId: 4, buttons: 1, clientX: 340 });
+  dispatch(handle, "pointerup", { pointerId: 4, clientX: 340 });
+  assertHeldDuringDrag(log);
+});
+
+// Un Gantt tenu ne se redessine plus : le glisser doit finir même sans pointerup reçu.
+test("glisser d'une colonne : capture perdue ou bouton déjà relâché, le Gantt est relâché quand même", () => {
+  const { host, table, log } = makeTableWithGanttLog();
+  table.render([taskLine()], { editable: true });
+  const handle = host.querySelector('.stt-col-resize[data-field="duration"]');
+  const splitter = host.querySelector(".stt-splitter");
+  const cases = [
+    [handle, (target) => dispatch(target, "lostpointercapture", { pointerId: 4 })],
+    [handle, (target) => dispatch(target, "pointermove", { pointerId: 4, buttons: 0, clientX: 330 })],
+    [splitter, (target) => dispatch(target, "lostpointercapture", { pointerId: 5 })],
+    [splitter, (target) => dispatch(target, "pointermove", { pointerId: 5, buttons: 0, clientX: 730 })],
+  ];
+  cases.forEach(([target, end], index) => {
+    log.length = 0;
+    dispatch(target, "pointerdown", { button: 0, pointerId: 4, clientX: 300, preventDefault: noop, stopPropagation: noop });
+    dispatch(target, "pointermove", { pointerId: 4, buttons: 1, clientX: 320 });
+    end(target);
+    assert.equal(log.at(-1), "release", `cas ${index} : ${log.join(", ")}`);
+    assert.equal(host.querySelector(".stt").classes.has("is-resizing"), false, `cas ${index} : glisser fini`);
+    // Plus rien ne bouge ensuite, et un pointerup tardif ne relâche pas une seconde fois.
+    const after = log.length;
+    dispatch(target, "pointermove", { pointerId: 4, buttons: 1, clientX: 400 });
+    dispatch(target, "pointerup", { pointerId: 4, clientX: 400 });
+    assert.equal(log.length, after, `cas ${index} : ${log.join(", ")}`);
+  });
+});
+
+test("glisser le séparateur : Gantt tenu pendant tout le glisser, relâché une fois", () => {
+  const { host, table, log } = makeTableWithGanttLog();
+  table.render([taskLine()], { editable: true });
+  log.length = 0;
+  const splitter = host.querySelector(".stt-splitter");
+  dispatch(splitter, "pointerdown", { button: 0, pointerId: 5, clientX: 700, preventDefault: noop });
+  dispatch(splitter, "pointermove", { pointerId: 5, buttons: 1, clientX: 720 });
+  dispatch(splitter, "pointermove", { pointerId: 5, buttons: 1, clientX: 760 });
+  dispatch(splitter, "pointercancel", { pointerId: 5, clientX: 760 });
+  assertHeldDuringDrag(log);
+});
+
+// Lire une taille après avoir posé une largeur force le navigateur à refaire tout de suite la mise
+// en page (mesuré : 22 ms par mouvement sur 1 350 lignes), puis une seconde fois pour l'image.
+test("glisser la bordure d'une colonne : la place disponible est lue avant de poser les largeurs", () => {
+  // Largeurs par défaut : les glissers des tests précédents ont mémorisé les leurs.
+  storage.clear();
+  const { host, table } = makeTableWithGanttLog();
+  table.render([taskLine()], { editable: true });
+  const root = host.querySelector(".stt");
+  const order = [];
+  Object.defineProperty(root, "clientWidth", { configurable: true, get: () => { order.push("lecture"); return 1600; } });
+  const setProperty = root.style.setProperty;
+  root.style.setProperty = (name, value) => {
+    order.push("écriture");
+    setProperty(name, value);
+  };
+  const handle = host.querySelector('.stt-col-resize[data-field="duration"]');
+  dispatch(handle, "pointerdown", { button: 0, pointerId: 6, clientX: 300, preventDefault: noop, stopPropagation: noop });
+  order.length = 0;
+  dispatch(handle, "pointermove", { pointerId: 6, buttons: 1, clientX: 330 });
+  assert.ok(order.includes("écriture"), order.join(", "));
+  assert.ok(order.lastIndexOf("lecture") < order.indexOf("écriture"), `aucune lecture après une écriture : ${order.join(", ")}`);
+  assert.equal(root.style["--stt-col-duration"], "90px", "la colonne a bien sa nouvelle largeur");
+});
+
+test("double-clic sur une bordure ou flèches du séparateur : un seul changement, Gantt jamais tenu", () => {
+  const { host, table, log } = makeTableWithGanttLog();
+  table.render([taskLine()], { editable: true });
+  log.length = 0;
+  dispatch(host.querySelector('.stt-col-resize[data-field="duration"]'), "dblclick", {});
+  dispatch(host.querySelector(".stt-splitter"), "keydown", { key: "ArrowRight", preventDefault: noop });
+  assert.ok(log.length > 0);
+  assert.ok(log.every((entry) => entry === "resize"), log.join(", "));
+});

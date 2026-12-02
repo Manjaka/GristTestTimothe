@@ -115,11 +115,20 @@ function segmentsShape(line, row, scale, rowHeight) {
   };
 }
 
+// Bande de lignes `rows` ({ first, last }, bornes comprises) : sans bande, toutes les lignes.
+function rowFilter(rows) {
+  if (!rows) return () => true;
+  return (row) => row >= rows.first && row <= rows.last;
+}
+
 // Une forme par ligne datée du modèle de lignes, à la hauteur de sa ligne. Les lignes
-// sans dates ne dessinent rien mais gardent leur rang.
-export function buildGanttShapes(lines, scale, { rowHeight = ROW_HEIGHT_PX } = {}) {
+// sans dates ne dessinent rien mais gardent leur rang. Avec une bande `rows`, seulement les
+// formes de ses lignes (un grand projet ne dessine que les lignes visibles).
+export function buildGanttShapes(lines, scale, { rowHeight = ROW_HEIGHT_PX, rows = null } = {}) {
   const shapes = [];
+  const inRows = rowFilter(rows);
   (lines || []).forEach((line, row) => {
+    if (!inRows(row)) return;
     if (Array.isArray(line?.segments)) {
       const shape = segmentsShape(line, row, scale, rowHeight);
       if (shape) shapes.push(shape);
@@ -178,7 +187,7 @@ export function buildGanttShapes(lines, scale, { rowHeight = ROW_HEIGHT_PX } = {
   // dernier jour permis — sa barre ne doit pas le franchir. Dessiné par-dessus les barres,
   // même pour une tâche pas encore datée.
   (lines || []).forEach((line, row) => {
-    if (!(line?.endLimit instanceof Date)) return;
+    if (!inRows(row) || !(line?.endLimit instanceof Date)) return;
     shapes.push({
       type: "endLimit",
       row,
@@ -321,8 +330,11 @@ const LINK_BUILDERS = Object.freeze({ FD: finishToStartLink, DD: startToStartLin
 // Flèches : une par lien (colonne Lien) entre deux tâches visibles et datées, quel que soit
 // l'écart entre leurs lignes. Dans un conteneur où aucune tâche n'a de lien, flèches dessinées
 // comme avant : une tâche datée vers la tâche datée juste en dessous, du même conteneur.
-export function buildGanttLinks(lines, scale, { rowHeight = ROW_HEIGHT_PX } = {}) {
+// Avec une bande `rows`, seulement les flèches qui la traversent : une flèche reste entre les
+// lignes de ses deux tâches, elle est gardée dès que cet intervalle touche la bande.
+export function buildGanttLinks(lines, scale, { rowHeight = ROW_HEIGHT_PX, rows = null } = {}) {
   const list = lines || [];
+  const crosses = (fromRow, toRow) => !rows || (Math.max(fromRow, toRow) >= rows.first && Math.min(fromRow, toRow) <= rows.last);
   const rowByTaskId = new Map();
   const linkedContainers = new Set();
   list.forEach((line, row) => {
@@ -337,12 +349,14 @@ export function buildGanttLinks(lines, scale, { rowHeight = ROW_HEIGHT_PX } = {}
       const predRow = rowByTaskId.get(line.link.predId);
       const build = LINK_BUILDERS[line.link.type];
       if (predRow == null || !build || !isDatedTask(list[predRow])) return;
+      if (!crosses(predRow, row)) return;
       links.push(build(list[predRow], predRow, line, row, scale, rowHeight));
       return;
     }
     const next = list[row + 1];
     if (!isDatedTask(next) || linkedContainers.has(containerOf(line))) return;
     if (containerOf(line) !== containerOf(next)) return;
+    if (!crosses(row, row + 1)) return;
     links.push(finishToStartLink(line, row, next, row + 1, scale, rowHeight));
   });
   return links;
