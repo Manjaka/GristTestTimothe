@@ -22,6 +22,9 @@ class FakeElement {
     this.textContent = "";
     this.clientWidth = 0;
     this.rectLeft = 0;
+    // Position verticale à l'écran (défilement) et hauteur visible ; 0 : inconnues.
+    this.rectTop = 0;
+    this.rectHeight = 0;
     this.captures = new Set();
   }
 
@@ -65,7 +68,14 @@ class FakeElement {
   }
 
   getBoundingClientRect() {
-    return { left: this.rectLeft, top: 0, width: this.clientWidth, right: this.rectLeft + this.clientWidth, height: 0 };
+    return {
+      left: this.rectLeft,
+      top: this.rectTop,
+      width: this.clientWidth,
+      right: this.rectLeft + this.clientWidth,
+      height: this.rectHeight,
+      bottom: this.rectTop + this.rectHeight,
+    };
   }
 
   setPointerCapture(pointerId) {
@@ -723,4 +733,168 @@ test("glisser très loin : le dessin est refait autour de la période atteinte",
   assert.ok(contentGroup(context).children.every((node) => !drawn.includes(node)), "dessin refait");
   assert.equal(shiftOf(contentGroup(context)), 0);
   assertSameDrawing(drawingOf(context), freshDrawing({ period: context.currentWindow() }));
+});
+
+/* ---------- Gantt tenu pendant un glisser de colonne ----------
+   Élargir une colonne ou le tableau change la largeur du Gantt à chaque mouvement de souris :
+   le redessiner chaque fois (des milliers de formes sur un grand projet) fige l'écran. Le tableau
+   le tient pendant le glisser : il garde son dessin, et le refait une seule fois au relâchement. */
+
+test("tenu : aucun dessin pendant le glisser ; relâché : un seul dessin, à la largeur atteinte", () => {
+  const context = setup();
+  drawLines(context);
+  const drawn = [...contentGroup(context).children];
+  context.gantt.hold();
+  [520, 480, 450].forEach((width) => {
+    context.layer.clientWidth = width;
+    context.gantt.resize();
+  });
+  assert.equal(context.frames.length, 0, "rien de demandé pendant le glisser");
+  assert.ok(contentGroup(context).children.every((node, index) => node === drawn[index]), "dessin gardé tel quel");
+  context.gantt.release();
+  assert.equal(context.frames.length, 1, "un seul dessin au relâchement");
+  context.frames.shift()();
+  assertSameDrawing(drawingOf(context), freshDrawing({ period: context.currentWindow(), width: 450 }));
+});
+
+test("tenu alors qu'un dessin était déjà demandé : il attend le relâchement", () => {
+  const context = setup();
+  drawLines(context);
+  context.layer.clientWidth = 520;
+  context.gantt.resize();
+  context.gantt.hold();
+  context.frames.shift()();
+  assert.equal(scaleSvg(context).getAttribute("width"), "400", "pas de dessin pendant la tenue");
+  context.gantt.release();
+  context.frames.shift()();
+  assertSameDrawing(drawingOf(context), freshDrawing({ period: context.currentWindow(), width: 520 }));
+});
+
+test("relâché sans rien de changé pendant la tenue : rien n'est redessiné", () => {
+  const context = setup();
+  drawLines(context);
+  context.gantt.hold();
+  context.gantt.release();
+  assert.equal(context.frames.length, 0);
+});
+
+/* ---------- Grand projet : seules les lignes visibles sont dessinées ----------
+   1 300 lignes, c'est plus de 5 000 formes : les refaire à chaque cran de zoom fige l'écran. Le
+   Gantt ne dessine que les lignes visibles et une marge au-dessus et au-dessous ; le défilement
+   ne redessine qu'en sortant de la marge. Le dessin reste celui d'un Gantt neuf à la même place. */
+
+const HEAD_PX = 32;
+const VIEW_ROWS = 10;
+
+// Une longue chaîne de tâches liées fin → début, et de loin en loin un lien fin → fin vers une
+// tâche 40 lignes plus haut (flèches qui traversent la partie visible).
+function chainLines(count) {
+  return Array.from({ length: count }, (_, index) => {
+    const taskId = index + 1;
+    let link = null;
+    if (taskId % 7 === 0 && taskId > 40) link = { predId: taskId - 40, type: "FF" };
+    else if (index) link = { predId: index, type: "FD" };
+    return {
+      ...PLANS,
+      key: `task:${taskId}`,
+      taskId,
+      name: `Tâche ${taskId}`,
+      start: day(2026, 9, 14 + (index % 5)),
+      end: day(2026, 9, 15 + (index % 5)),
+      durationDays: 2,
+      link,
+    };
+  });
+}
+
+// Tableau de 10 lignes visibles sous l'en-tête, défilé tout en haut.
+function setupView(options) {
+  const context = setup(options);
+  context.scroller.rectHeight = HEAD_PX + VIEW_ROWS * 26;
+  context.layer.rectTop = HEAD_PX;
+  return context;
+}
+
+function scrollToRow(context, row) {
+  context.layer.rectTop = HEAD_PX - row * 26;
+  dispatch(context.scroller, "scroll", {});
+}
+
+// Lignes dont la barre est dessinée.
+const barRows = (context) => contentGroup(context).children
+  .filter((node) => String(node.getAttribute("class")).startsWith("stg-task"))
+  .map((node) => Math.floor(Number(node.getAttribute("y")) / 26));
+
+// Le dessin d'un Gantt neuf, à la même période et au même défilement. Le Gantt neuf pose sa propre
+// fenêtre factice : celle du Gantt comparé est remise ensuite, pour qu'il continue de recevoir ses
+// images.
+function freshViewDrawing(context, lines) {
+  const saved = { window: globalThis.window, document: globalThis.document };
+  const fresh = setupView({ period: context.currentWindow() });
+  fresh.layer.rectTop = context.layer.rectTop;
+  drawLines(fresh, lines);
+  Object.assign(globalThis, saved);
+  return drawingOf(fresh);
+}
+
+test("grand projet : seules les lignes visibles et une marge sont dessinées", () => {
+  const context = setupView();
+  drawLines(context, chainLines(400));
+  const rows = barRows(context);
+  for (let row = 0; row < VIEW_ROWS; row += 1) assert.ok(rows.includes(row), `ligne visible ${row}`);
+  assert.ok(Math.max(...rows) < 60, `lignes dessinées jusqu'à la ${Math.max(...rows)}e`);
+  assert.equal(context.layer.style.height, `${400 * 26}px`, "la couche garde la hauteur de toutes les lignes");
+});
+
+test("défiler dans la marge : rien n'est redessiné ; au-delà, la bande suit la partie visible", () => {
+  const context = setupView();
+  drawLines(context, chainLines(400));
+  const drawn = [...contentGroup(context).children];
+  scrollToRow(context, 5);
+  assert.equal(context.frames.length, 0, "encore dans la marge");
+  scrollToRow(context, 300);
+  assert.equal(context.frames.length, 1, "sorti de la marge");
+  context.frames.shift()();
+  const rows = barRows(context);
+  for (let row = 300; row < 300 + VIEW_ROWS; row += 1) assert.ok(rows.includes(row), `ligne visible ${row}`);
+  assert.ok(Math.min(...rows) > 200, `lignes dessinées depuis la ${Math.min(...rows)}e`);
+  assert.ok(contentGroup(context).children.every((node) => !drawn.includes(node)));
+  assertSameDrawing(drawingOf(context), freshViewDrawing(context, chainLines(400)), "après défilement");
+});
+
+test("grand projet, glisser : rien n'est reconstruit, le dessin reste celui d'un Gantt neuf", () => {
+  const lines = chainLines(400);
+  const context = setupView();
+  drawLines(context, lines);
+  scrollToRow(context, 250);
+  context.frames.shift()();
+  const drawn = [...contentGroup(context).children];
+  dragBy(context, -100);
+  assert.ok(contentGroup(context).children.every((node, index) => node === drawn[index]), "aucune forme reconstruite");
+  assertSameDrawing(drawingOf(context), freshViewDrawing(context, lines), "après glisser");
+  // Défiler hors de la marge après un glisser : la bande est refaite, sans décalage.
+  scrollToRow(context, 30);
+  context.frames.shift()();
+  assert.equal(shiftOf(contentGroup(context)), 0);
+  assertSameDrawing(drawingOf(context), freshViewDrawing(context, lines), "après glisser puis défilement");
+});
+
+test("grand projet, zoom : seule la bande est redessinée, comme un Gantt neuf", () => {
+  const lines = chainLines(400);
+  const context = setupView();
+  drawLines(context, lines);
+  scrollToRow(context, 120);
+  context.frames.shift()();
+  dispatch(context.rowRight, "wheel", { deltaY: -100, deltaMode: 0, ctrlKey: true, clientX: 100 });
+  context.frames.shift()();
+  const rows = barRows(context);
+  assert.ok(rows.includes(120) && Math.max(...rows) - Math.min(...rows) < 100, `bande ${Math.min(...rows)}-${Math.max(...rows)}`);
+  assertSameDrawing(drawingOf(context), freshViewDrawing(context, lines), "après zoom");
+});
+
+test("toutes les lignes visibles : le dessin est le dessin complet", () => {
+  const context = setupView();
+  context.scroller.rectHeight = 5000;
+  drawLines(context);
+  assertSameDrawing(drawingOf(context), freshDrawing({ period: WINDOW }));
 });

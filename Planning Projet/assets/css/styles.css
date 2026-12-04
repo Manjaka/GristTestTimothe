@@ -3029,6 +3029,14 @@ body.is-synthese-space #durationDefaultsToggle {
   height: var(--stt-row-height);
 }
 
+/* Lignes hors écran sautées par le navigateur (style, mise en page, dessin) : changer la largeur
+   d'une colonne ne refait plus que les lignes visibles, au lieu des 1 300 d'un grand projet. Une
+   ligne sautée garde sa hauteur fixe ; l'en-tête collant n'est pas concerné. */
+.stt-body > .stt-line {
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--stt-row-height);
+}
+
 .stt-left {
   display: grid;
   /* Une instance qui masque des colonnes pose --stt-left-columns (pistes des seules colonnes affichées). */
