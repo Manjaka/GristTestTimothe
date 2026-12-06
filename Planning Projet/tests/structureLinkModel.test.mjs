@@ -412,6 +412,8 @@ test("report des limites sur les lignes : la Fin ne doit pas dépasser le jour l
     lines[4].endLimitNote,
     "Fin trop tardive : à finir au plus tard le Jeu 19/02/26 (début du plan de coffrage 3001 dans le planning Structure)."
   );
+  // L'infobulle du trait pointillé du Gantt nomme le coffrage qui donne la limite.
+  assert.deepEqual(lines.map((line) => line.endLimitFormwork ?? null), [null, null, "3001", "3001", "3001", "3001"]);
 });
 
 test("emblème de lien des étages : lié à son coffrage, ou non lié", () => {

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 globalThis.window = { location: { search: "" } };
 
 const {
-  buildGlobalPlanning, docTypeKeyOf, readStructureDocs, structureRowTypeOf,
+  buildGlobalPlanning, buildGlobalRowModel, docTypeKeyOf, readStructureDocs, structureRowTypeOf,
 } = await import("../assets/js/services/globalPlanningModel.js");
 const { buildProjectRealisationTargetLookup } = await import("../assets/js/services/planningService.js");
 const { zoneKeyOf } = await import("../assets/js/services/syntheseTaskModel.js");
@@ -85,6 +85,34 @@ function atNow(now, run) {
 const NOW = new Date(2026, 9, 9, 10, 0, 0);
 const utcDay = (text) => new Date(`${text}T00:00:00.000Z`);
 const briefSegment = (segment) => [segment.kind, segment.classes, segment.label, segment.start.getTime(), segment.end.getTime(), segment.paint];
+
+test("segments : de quoi écrire l'infobulle du Gantt (nom de la phase, dates du document, données d'entrées)", () => {
+  const referenceLookup = new Map([[113, {
+    rowId: 113, firstDateLimiteIso: "2026-07-01", firstTimelineDateLimiteIso: "2026-07-01", status: "mixed",
+    receivedCount: 1, missingCount: 1, totalCount: 2, references: [],
+  }]]);
+  const docs = atNow(NOW, () => readStructureDocs(projectRows(), { referenceLookup }));
+  const infoOf = (number) => docs.find((doc) => doc.number === number).segments
+    .map((segment) => [segment.kind, segment.name, segment.businessStart?.getTime() ?? null, segment.businessEnd?.getTime() ?? null]);
+  // Coffrage coupé à l'heure actuelle : la partie passée garde le nom et les dates de toute la phase.
+  assert.deepEqual(infoOf("3012"), [
+    ["phase", "Coffrage", utcDay("2026-10-05").getTime(), utcDay("2026-10-19").getTime()],
+    ["phase", "Coffrage", utcDay("2026-10-05").getTime(), utcDay("2026-10-19").getTime()],
+  ]);
+  const reference = docs.find((doc) => doc.number === "3032").segments.find((segment) => segment.kind === "reference");
+  assert.match(reference.nativeTitle, /^PH REZ DE CHAUSSEE - COF\nDonnées d'entrées bloquantes\nPremière date limite : 2026-07-01/);
+});
+
+test("coffrage replié sur ses armatures : la ligne le dit, la barre de section porte les dates des documents", () => {
+  const { lines } = buildGlobalRowModel(build());
+  const folded = lines.find((line) => line.kind === "doc" && line.folded);
+  assert.ok(folded, "un coffrage replié");
+  assert.match(folded.countLabel, /^\d+ armatures?$/);
+  const [first] = folded.segments;
+  assert.ok(first.businessStart instanceof Date && first.businessEnd instanceof Date);
+  assert.ok(first.businessStart <= first.businessEnd);
+  assert.equal(lines.some((line) => line.folded && !line.segments), false);
+});
 
 test("segments : ceux que le planning Structure dessine pour le document, dans le même ordre", () => {
   const referenceLookup = new Map([[113, {

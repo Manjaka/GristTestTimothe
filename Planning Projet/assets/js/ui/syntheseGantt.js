@@ -2,7 +2,8 @@
 // de tâches : échelle des dates dans l'en-tête, une couche de formes alignée sur les
 // lignes (même modèle de lignes, même hauteur de ligne). La période est celle du
 // planning : glisser la déplace, Ctrl + molette (ou la molette sur l'échelle) zoome.
-// Lecture seule : les dates se modifient dans le tableau.
+// Lecture seule : les dates se modifient dans le tableau. Au survol, une infobulle donne les
+// dates de l'élément sous la souris (voir syntheseGanttTooltip.js).
 import {
   LABEL_GAP_PX,
   MILESTONE_HALF_PX,
@@ -20,6 +21,7 @@ import {
   wheelZoomSteps,
   zoomWindow,
 } from "../services/syntheseGanttGeometry.js";
+import { findGanttHit, ganttTooltipLines } from "../services/syntheseGanttTooltip.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SCALE_TIER_HEIGHT_PX = 16;
@@ -42,6 +44,9 @@ const MAX_CONTENT_SHIFT_PX = 100000;
 // Lignes dessinées au-dessus et au-dessous de la partie visible : au moins un écran, pour que le
 // défilement ne redessine qu'en sortant de cette marge.
 const MIN_BAND_MARGIN_ROWS = 20;
+// Infobulle : écart avec le curseur, et marge gardée au bord de la fenêtre.
+const TOOLTIP_GAP_PX = 14;
+const TOOLTIP_EDGE_PX = 4;
 
 // Pointe pleine d'une flèche, selon sa direction.
 const LINK_HEADS = Object.freeze({
@@ -95,6 +100,10 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
   // dessin a été demandé pour le faire une seule fois au relâchement.
   let held = false;
   let drawWanted = false;
+  // Infobulle des dates de l'élément sous la souris : créée au premier survol, dans le corps de la
+  // page pour sortir du panneau ; le texte affiché, pour ne le réécrire que s'il change.
+  let tooltip = null;
+  let tooltipText = "";
 
   const scaleSvg = svgElement("svg", { class: "stg-scale", "aria-hidden": "true" });
   const layerSvg = svgElement("svg", { class: "stg-layer", "aria-hidden": "true" });
@@ -413,6 +422,78 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
     frame = window.requestAnimationFrame(draw);
   }
 
+  /* ---------- Infobulle ---------- */
+
+  function ensureTooltip() {
+    if (tooltip) return tooltip;
+    if (typeof document.createElement !== "function" || !document.body) return null;
+    tooltip = document.createElement("div");
+    tooltip.className = "stg-tooltip";
+    tooltip.setAttribute("role", "tooltip");
+    tooltip.hidden = true;
+    document.body.appendChild(tooltip);
+    return tooltip;
+  }
+
+  function hideTooltip() {
+    tooltipText = "";
+    if (tooltip && !tooltip.hidden) tooltip.hidden = true;
+  }
+
+  // Près du curseur, en bas à droite ; de l'autre côté quand elle sortirait de la fenêtre.
+  function placeTooltip(clientX, clientY) {
+    const width = tooltip.offsetWidth || 0;
+    const height = tooltip.offsetHeight || 0;
+    const viewWidth = window.innerWidth || 0;
+    const viewHeight = window.innerHeight || 0;
+    let left = clientX + TOOLTIP_GAP_PX;
+    let top = clientY + TOOLTIP_GAP_PX;
+    if (viewWidth && left + width > viewWidth - TOOLTIP_EDGE_PX) left = Math.max(TOOLTIP_EDGE_PX, clientX - TOOLTIP_GAP_PX - width);
+    if (viewHeight && top + height > viewHeight - TOOLTIP_EDGE_PX) top = Math.max(TOOLTIP_EDGE_PX, clientY - TOOLTIP_GAP_PX - height);
+    tooltip.style.left = `${Math.round(left)}px`;
+    tooltip.style.top = `${Math.round(top)}px`;
+  }
+
+  // L'élément du Gantt sous la souris, ou null : sur les lignes (pas sur l'échelle), hors glisser.
+  // La couche laisse passer la souris : l'élément se retrouve à partir de la position, avec
+  // l'échelle du dessin.
+  function hitUnder(event) {
+    if (drag || held || !lines.length || !isGanttEvent(event) || headHost.contains(event.target)) return null;
+    const width = layerHost.clientWidth;
+    if (!(width > 0)) return null;
+    const rect = layerHost.getBoundingClientRect();
+    const range = currentWindow();
+    const scale = createTimeScale({ start: range.start, end: range.end, width });
+    return findGanttHit(lines, scale, { x: event.clientX - rect.left, y: event.clientY - rect.top, rowHeight });
+  }
+
+  function updateTooltip(event) {
+    if (event.pointerType === "touch") {
+      hideTooltip();
+      return;
+    }
+    const hit = hitUnder(event);
+    const text = hit ? ganttTooltipLines(hit).join("\n") : "";
+    if (!text) {
+      hideTooltip();
+      return;
+    }
+    const element = ensureTooltip();
+    if (!element) return;
+    if (text !== tooltipText) {
+      element.textContent = text;
+      tooltipText = text;
+    }
+    element.hidden = false;
+    placeTooltip(event.clientX, event.clientY);
+  }
+
+  interactionHost.addEventListener("pointermove", (event) => {
+    if (drag) return;
+    updateTooltip(event);
+  });
+  interactionHost.addEventListener("pointerleave", hideTooltip);
+
   /* ---------- Glisser et zoom ---------- */
 
   // Évènement pour le Gantt : sur une cellule droite (ligne ou échelle), ou dans la zone vide
@@ -426,6 +507,7 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
   }
 
   interactionHost.addEventListener("pointerdown", (event) => {
+    hideTooltip();
     if (event.button !== 0 || !isGanttEvent(event)) return;
     const rect = layerHost.getBoundingClientRect();
     if (!(rect.width > 0)) return;
@@ -467,6 +549,7 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
   // Ctrl + molette sur le Gantt, ou molette sur l'échelle : zoom centré sous le curseur, un pas
   // x1,25 par cran. La molette seule sur les lignes garde le défilement vertical du tableau.
   interactionHost.addEventListener("wheel", (event) => {
+    hideTooltip();
     if (!event.deltaY || !isGanttEvent(event)) return;
     if (!event.ctrlKey && !headHost.contains(event.target)) return;
     const rect = layerHost.getBoundingClientRect();
@@ -481,10 +564,16 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
     moveWindow(next);
   }, { passive: false });
 
-  subscribe(() => schedule());
+  // Période déplacée par le planning (boutons du bandeau) : l'infobulle ne décrit plus ce qui est
+  // sous la souris.
+  subscribe(() => {
+    hideTooltip();
+    schedule();
+  });
 
   // Défilement du tableau : la bande dessinée n'est refaite qu'en sortant de sa marge.
   interactionHost.addEventListener("scroll", () => {
+    hideTooltip();
     if (!drawnContent?.rows || coversVisible(drawnContent.rows, visibleRows())) return;
     schedule();
   }, { passive: true });
@@ -505,6 +594,7 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
     render(nextLines) {
       lines = Array.isArray(nextLines) ? nextLines : [];
       drawnContent = null;
+      hideTooltip();
       schedule();
     },
     resize() {
@@ -513,6 +603,7 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
     // Glisser d'une colonne ou du séparateur : plus aucun dessin jusqu'au relâchement.
     hold() {
       held = true;
+      hideTooltip();
     },
     // Fin du glisser : un seul dessin, s'il en a été demandé un pendant la tenue.
     release() {

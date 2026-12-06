@@ -3649,6 +3649,31 @@ html.is-stt-dragging * {
   pointer-events: none;
 }
 
+/* Infobulle du Gantt : les dates de l'élément sous la souris. Posée dans le corps de la page,
+   elle sort du panneau, et ne prend jamais la souris (le glisser reste aux lignes). */
+.stg-tooltip {
+  position: fixed;
+  z-index: 2000;
+  max-width: 380px;
+  padding: 6px 9px;
+  border-radius: 4px;
+  background: #1f1f1f;
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-line;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.stg-tooltip::first-line {
+  font-weight: 700;
+}
+
+.stg-tooltip[hidden] {
+  display: none;
+}
+
 /* L'échelle garde la largeur de son dernier dessin : sans cela, elle déborderait de
    l'en-tête le temps d'un redessin. */
 .stt-right--head {

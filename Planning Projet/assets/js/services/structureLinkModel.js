@@ -249,6 +249,8 @@ export function applyEndLimits(lines, limits) {
     return {
       ...line,
       endLimit: entry.limit,
+      // N° du coffrage qui donne la limite : l'infobulle du trait pointillé du Gantt le nomme.
+      endLimitFormwork: entry.formworkNumber,
       isOverEndLimit,
       endLimitNote: isOverEndLimit ? `Fin trop tardive : à ${rule}` : `À ${rule}`,
     };

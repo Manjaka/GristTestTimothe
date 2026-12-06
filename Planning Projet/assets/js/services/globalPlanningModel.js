@@ -102,21 +102,34 @@ function segmentKindOf(classes) {
 // phase (coupée à l'heure actuelle en partie passée et partie à venir), ses données d'entrées,
 // son démarrage des travaux. Une phase en retard porte les couleurs de retard du planning
 // Structure, selon le réalisé qu'il affiche.
+function copyDate(value) {
+  return value instanceof Date && !Number.isNaN(value.getTime()) ? new Date(value.getTime()) : null;
+}
+
 function readSegments(items, group) {
-  return items
-    .filter((item) => item.type !== "background" && item.start instanceof Date && item.end instanceof Date)
-    .map((item) => {
-      const classes = toText(item.className);
-      const kind = segmentKindOf(classes);
-      return {
-        kind,
-        classes,
-        label: toText(item.content),
-        start: new Date(item.start.getTime()),
-        end: new Date(item.end.getTime()),
-        paint: kind === "phase" ? retardPhasePaint(classes, group.realiseLabel, group.retardsLabel) : null,
-      };
-    });
+  const drawn = items.filter((item) => item.type !== "background" && item.start instanceof Date && item.end instanceof Date);
+  // Nom de la phase (« Coffrage », « Armature »…) : coupée à l'heure actuelle, seule sa partie à
+  // venir porte le libellé ; l'infobulle du Gantt le donne aussi à la partie passée.
+  const phaseName = toText(drawn.find((item) => segmentKindOf(toText(item.className)) === "phase" && toText(item.content))?.content);
+  return drawn.map((item) => {
+    const classes = toText(item.className);
+    const kind = segmentKindOf(classes);
+    return {
+      kind,
+      classes,
+      label: toText(item.content),
+      start: new Date(item.start.getTime()),
+      end: new Date(item.end.getTime()),
+      paint: kind === "phase" ? retardPhasePaint(classes, group.realiseLabel, group.retardsLabel) : null,
+      // Pour l'infobulle du Gantt : le nom de la phase, ses dates (Début et Fin du document, sans
+      // le jour ajouté pour dessiner une phase d'un jour) et le texte d'infobulle que le planning
+      // Structure donne aux données d'entrées.
+      name: kind === "phase" ? phaseName : toText(item.content),
+      businessStart: copyDate(item.businessStart),
+      businessEnd: copyDate(item.businessEnd),
+      nativeTitle: toText(item.nativeTitle),
+    };
+  });
 }
 
 // Les documents Structure du projet, dans l'ordre du planning Structure, avec les dates qu'il
@@ -188,6 +201,9 @@ function sectionSegments(docs, { id, phase, label }) {
   if (!phases.length) return [];
   const start = new Date(Math.min(...phases.map((segment) => segment.start.getTime())));
   const end = new Date(Math.max(...phases.map((segment) => segment.end.getTime())));
+  // Dates de la section pour l'infobulle du Gantt : Début du premier document, Fin du dernier.
+  const businessStart = earliest(phases.map((segment) => segment.businessStart || segment.start));
+  const businessEnd = latest(phases.map((segment) => segment.businessEnd || segment.end));
   const done = docs.every((doc) => doc.barRealise >= 100);
   return createSplitPhaseItems({
     itemIdBase: id,
@@ -204,6 +220,10 @@ function sectionSegments(docs, { id, phase, label }) {
     start: new Date(item.start.getTime()),
     end: new Date(item.end.getTime()),
     paint: null,
+    name: "",
+    businessStart,
+    businessEnd,
+    nativeTitle: "",
   }));
 }
 
@@ -609,7 +629,8 @@ export function buildGlobalRowModel(planning, { zoneFilter = "", toggledKeys = n
     const folded = Boolean(node.section) && (collapsed || !expandable);
     lines.push({
       ...node.line,
-      ...(folded ? { segments: node.section } : {}),
+      // Replié : la barre de toute sa section, que l'infobulle du Gantt présente comme telle.
+      ...(folded ? { segments: node.section, folded: true } : {}),
       collapsed,
       expandable,
       childCount: node.children.length,
