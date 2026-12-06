@@ -3,6 +3,7 @@ import {
   initGrist,
   buildProjectOptions,
   fetchMsProjectRows,
+  fetchPlanNumbersByMsUniqueNumber,
   isMsProjectEnabled,
   getMsProjectSetupMessage,
   updateMsProjectDate,
@@ -29,6 +30,10 @@ let importInProgress = false;
 let sortMode = "xml-order";
 let cachedMsProjectRows = null;
 let lastRenderedProject = "";
+// Plans de Planning_Projet par ligne MS Project, pour le nom affiché.
+let cachedPlanNumbers = new Map();
+let planLinksRefreshInProgress = false;
+let planLinksRefreshTimer = null;
 
 const MS_PROJECT_PERF_DEBUG =
   typeof window !== "undefined" &&
@@ -181,7 +186,8 @@ function renderMsProjectFromCache() {
   const timelineData = buildTimelineDataFromMsProjectRows(
     cachedMsProjectRows,
     state.selectedProject || "",
-    sortMode
+    sortMode,
+    cachedPlanNumbers
   );
   if (!timelineData.rowCount) return;
   const restoreScroll = captureMsProjectScroll();
@@ -311,19 +317,24 @@ async function refreshMsProject() {
     setMsProjectStatus("Chargement des donnees MS Project...");
 
     const fetchStartedAt = performance.now();
-    const rows = await fetchMsProjectRows(requestedProject);
+    const [rows, planNumbers] = await Promise.all([
+      fetchMsProjectRows(requestedProject),
+      fetchPlanNumbersSafely(requestedProject),
+    ]);
     fetchDurationMs += performance.now() - fetchStartedAt;
     if (requestedProject !== state.selectedProject || requestedSortMode !== sortMode) {
       refreshPending = true;
       return;
     }
     cachedMsProjectRows = rows;
+    cachedPlanNumbers = planNumbers;
 
     const buildStartedAt = performance.now();
     const timelineData = buildTimelineDataFromMsProjectRows(
       rows,
       requestedProject,
-      requestedSortMode
+      requestedSortMode,
+      planNumbers
     );
     buildDurationMs += performance.now() - buildStartedAt;
 
@@ -393,6 +404,55 @@ async function refreshMsProject() {
   }
 }
 
+// La colonne « Plans » ne doit jamais empêcher d'afficher les tâches : si Planning_Projet
+// ne peut pas être lue, la colonne reste vide.
+async function fetchPlanNumbersSafely(projectName) {
+  try {
+    return await fetchPlanNumbersByMsUniqueNumber(projectName);
+  } catch (error) {
+    console.warn("Lecture des plans Planning_Projet impossible :", error);
+    return new Map();
+  }
+}
+
+function serializePlanNumbers(planNumbers) {
+  return JSON.stringify([...(planNumbers || new Map()).entries()]);
+}
+
+// Relit seulement les liens Planning_Projet (pas les tâches) et redessine si un plan a
+// été lié ou délié depuis : après un glisser-déposer vers Planning Projet, ou au retour
+// sur le widget.
+async function refreshPlanLinks() {
+  const requestedProject = state.selectedProject;
+  if (!requestedProject || refreshInProgress || planLinksRefreshInProgress) return;
+  if (!Array.isArray(cachedMsProjectRows) || !cachedMsProjectRows.length) return;
+
+  planLinksRefreshInProgress = true;
+  try {
+    const planNumbers = await fetchPlanNumbersSafely(requestedProject);
+    if (requestedProject !== state.selectedProject || refreshInProgress) return;
+    if (serializePlanNumbers(planNumbers) === serializePlanNumbers(cachedPlanNumbers)) return;
+    cachedPlanNumbers = planNumbers;
+    renderMsProjectFromCache();
+  } finally {
+    planLinksRefreshInProgress = false;
+  }
+}
+
+function schedulePlanLinksRefresh(delayMs = 0) {
+  clearTimeout(planLinksRefreshTimer);
+  planLinksRefreshTimer = setTimeout(() => {
+    planLinksRefreshTimer = null;
+    refreshPlanLinks();
+  }, delayMs);
+}
+
+function bindPlanLinksAutoRefresh() {
+  window.addEventListener("focus", () => schedulePlanLinksRefresh(0));
+  // Le dépôt sur Planning Projet est écrit par l'autre widget : on lui laisse le temps.
+  document.addEventListener("dragend", () => schedulePlanLinksRefresh(1500), true);
+}
+
 async function handleProjectChange(currentState) {
   console.log("Projet selectionne :", currentState.selectedProject || "(aucun)");
   await refreshMsProject();
@@ -414,6 +474,7 @@ async function bootstrap() {
     initGrist();
     setMsProjectDateEditHandler(handleDateCellEdit);
     bindImportButton();
+    bindPlanLinksAutoRefresh();
 
     setState({ selectedProject: "" });
 

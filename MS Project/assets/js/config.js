@@ -51,7 +51,17 @@ export const APP_CONFIG = {
         linePlanning: "Ligne_planning",
         nomXml: "Nom_XML",
         demarragesTravaux: "Demarrages_travaux",
+        planNumber: "ID2",
+        planTask: "Taches",
       },
+      planNumberCandidates: [
+        "ID2",
+        "NumeroDocument",
+      ],
+      planTaskCandidates: [
+        "Taches",
+        "Tache",
+      ],
       projectLinkCandidates: [
         "NomProjet",
         "Nom_Projet",

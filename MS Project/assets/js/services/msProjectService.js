@@ -1,5 +1,5 @@
 import { APP_CONFIG } from "../config.js";
-import { toText } from "./gristService.js";
+import { toPlanningLinkKey, toText } from "./gristService.js";
 
 function toNumber(value) {
   if (value == null || value === "") return null;
@@ -554,7 +554,8 @@ function compareRowsBySortMode(a, b, sortMode) {
 export function buildTimelineDataFromMsProjectRows(
   rawRows,
   selectedProject = "",
-  sortMode = "xml-order"
+  sortMode = "xml-order",
+  planNumbersByUniqueNumber = null
 ) {
   const config = APP_CONFIG.grist.msProjectTable;
   const columns = config.columns;
@@ -638,6 +639,11 @@ export function buildTimelineDataFromMsProjectRows(
       xmlNameLabel: row.projectLabel,
       durationLabel: row.durationLabel,
       teamLabel: row.teamLabel,
+      // Plans de Planning_Projet dont Ligne_planning pointe sur cette ligne.
+      planEntries:
+        (row.uniqueNumberLabel &&
+          planNumbersByUniqueNumber?.get(toPlanningLinkKey(row.uniqueNumberLabel))) ||
+        [],
       styleLabel: row.barStyleLabel,
       isTitleRow: Boolean(row.isTitleRow),
       isBoldRow: Boolean(row.isBoldRow),

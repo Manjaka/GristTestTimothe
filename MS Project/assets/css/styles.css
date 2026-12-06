@@ -5,9 +5,10 @@
   --col-end: 116px;
   --col-duration: 64px;
   --col-team: 84px;
+  --col-plans: 120px;
 
   --left-pad-x: 4px;
-  --left-grid-width: calc(var(--col-id) + var(--col-task) + var(--col-start) + var(--col-end) + var(--col-duration) + var(--col-team));
+  --left-grid-width: calc(var(--col-id) + var(--col-task) + var(--col-start) + var(--col-end) + var(--col-duration) + var(--col-team) + var(--col-plans));
   --left-panel-width: calc(var(--left-grid-width) + (var(--left-pad-x) * 2));
   --row-height: 40px;
   --toolbar-height: 78px;
@@ -156,7 +157,7 @@ body * {
 
 .ms-project-header-left {
   display: grid;
-  grid-template-columns: var(--col-id) var(--col-task) var(--col-start) var(--col-end) var(--col-duration) var(--col-team);
+  grid-template-columns: var(--col-id) var(--col-task) var(--col-start) var(--col-end) var(--col-duration) var(--col-team) var(--col-plans);
   width: 100%;
   min-height: var(--ms-timeline-axis-height);
   padding: 0 var(--left-pad-x);
@@ -384,7 +385,7 @@ body * {
 
 #msProjectTimeline .group-row-grid {
   display: grid !important;
-  grid-template-columns: var(--col-id) var(--col-task) var(--col-start) var(--col-end) var(--col-duration) var(--col-team) !important;
+  grid-template-columns: var(--col-id) var(--col-task) var(--col-start) var(--col-end) var(--col-duration) var(--col-team) var(--col-plans) !important;
   align-items: center !important;
   width: 100% !important;
   min-height: var(--row-height) !important;
@@ -437,7 +438,7 @@ body.ms-row-dragging {
   user-select: none;
   z-index: 1000002;
   display: grid;
-  grid-template-columns: var(--col-id) var(--col-task) var(--col-start) var(--col-end) var(--col-duration) var(--col-team);
+  grid-template-columns: var(--col-id) var(--col-task) var(--col-start) var(--col-end) var(--col-duration) var(--col-team) var(--col-plans);
   align-items: center;
   min-height: var(--row-height);
   max-width: min(920px, calc(100vw - 24px));
@@ -1277,6 +1278,96 @@ body.ms-row-dragging {
   color: #f8fafc;
 }
 
+#msProjectTimeline .group-row-grid .cell-plans {
+  font-variant-numeric: tabular-nums;
+}
+
+#msProjectTimeline .group-row-grid .cell-plans.has-plans {
+  cursor: pointer !important;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+#msProjectTimeline .group-row-grid .cell-plans.has-plans:hover,
+#msProjectTimeline .group-row-grid .cell-plans.is-plan-list-open {
+  text-decoration: underline;
+  background: #eff6ff;
+}
+
+.ms-plan-list-popover {
+  position: fixed;
+  z-index: 1000003;
+  min-width: 200px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(320px, calc(100vh - 16px));
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+  color: #0f172a;
+  font-size: 12px;
+}
+
+.ms-plan-list-popover[hidden] {
+  display: none;
+}
+
+.ms-plan-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  font-weight: 700;
+}
+
+.ms-plan-list-close {
+  border: 0;
+  background: transparent;
+  color: #475569;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ms-plan-list-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.ms-plan-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+}
+
+.ms-plan-list li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 10px;
+}
+
+.ms-plan-number {
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-plan-task {
+  min-width: 0;
+  color: #475569;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 #ms-project-hover-tooltip .tooltip-meta-row {
   color: rgba(248, 250, 252, 0.92);
 }
@@ -1289,6 +1380,7 @@ body.ms-row-dragging {
     --col-end: 116px;
     --col-duration: 64px;
     --col-team: 84px;
+  --col-plans: 120px;
   }
 
   #toolbar {

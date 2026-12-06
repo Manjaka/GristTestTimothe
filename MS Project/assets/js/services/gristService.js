@@ -596,6 +596,74 @@ function buildComparableKeys(value) {
   return keys;
 }
 
+// Clé unique d'un numéro de ligne MS Project : même égalité que equalsByTextOrNumber
+// (« 12 » et « 12.0 » sont la même ligne), mais utilisable comme clé de Map.
+export function toPlanningLinkKey(value) {
+  const text = toText(value);
+  if (!text) return "";
+  const number = parseComparableNumber(text);
+  return number != null ? `number:${number}` : `text:${text}`;
+}
+
+function comparePlanNumbers(a, b) {
+  if (!a.number !== !b.number) return a.number ? -1 : 1;
+  return a.number.localeCompare(b.number, "fr", { numeric: true, sensitivity: "base" });
+}
+
+// Plans de Planning_Projet qui utilisent chaque ligne MS Project du fichier XML donné :
+// Ligne_planning porte le Numero_Unique de la tâche, Nom_XML le fichier d'où elle vient.
+// Résultat : clé (toPlanningLinkKey) → [{ number, task }], un plan par numéro, triés.
+export function buildPlanNumbersByMsUniqueNumber(planningRows, planningTable, xmlName = "") {
+  const rows = Array.isArray(planningRows) ? planningRows : [];
+  const columns = planningTable?.columns || {};
+  const lineCol = resolveColumn(rows, columns.linePlanning, planningTable?.linePlanningCandidates || []);
+  const nomXmlCol = resolveColumn(rows, columns.nomXml, planningTable?.nomXmlCandidates || []);
+  const numberCol = resolveColumn(rows, columns.planNumber, planningTable?.planNumberCandidates || []);
+  const taskCol = resolveColumn(rows, columns.planTask, planningTable?.planTaskCandidates || []);
+  const normalizedXmlName = toText(xmlName);
+
+  const plansByKey = new Map();
+  if (!lineCol) return plansByKey;
+
+  for (const row of rows) {
+    const key = toPlanningLinkKey(row?.[lineCol]);
+    if (!key) continue;
+    if (normalizedXmlName && nomXmlCol && toText(row?.[nomXmlCol]) !== normalizedXmlName) {
+      continue;
+    }
+
+    const number = numberCol ? toText(row?.[numberCol]) : "";
+    const task = taskCol ? toText(row?.[taskCol]) : "";
+    const plans = plansByKey.get(key) || [];
+    const existing = plans.find((plan) => plan.number === number);
+    if (existing) {
+      if (!existing.task && task) existing.task = task;
+    } else {
+      plans.push({ number, task });
+    }
+    plansByKey.set(key, plans);
+  }
+
+  plansByKey.forEach((plans) => plans.sort(comparePlanNumbers));
+  return plansByKey;
+}
+
+export async function fetchPlanNumbersByMsUniqueNumber(xmlName = "") {
+  const planningTable = APP_CONFIG.grist.planningSyncTable;
+  const normalizedXmlName = toText(xmlName);
+  if (!planningTable?.enabled || !planningTable?.sourceTable || !normalizedXmlName) {
+    return new Map();
+  }
+
+  // Seules les lignes liées à ce fichier XML comptent : lecture filtrée sur Nom_XML.
+  const nomXmlColumn = toText(planningTable.columns?.nomXml);
+  const planningRows = await fetchRowsFilteredOrFull(
+    planningTable.sourceTable,
+    nomXmlColumn ? { [nomXmlColumn]: [normalizedXmlName] } : null
+  );
+  return buildPlanNumbersByMsUniqueNumber(planningRows, planningTable, normalizedXmlName);
+}
+
 function buildMsProjectRowsByUniqueNumber(rows, uniqueNumberCol) {
   const lookup = new Map();
   for (const row of rows || []) {

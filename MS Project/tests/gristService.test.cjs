@@ -942,3 +942,77 @@ test("l'édition d'une date transmet la tâche déjà affichée, sans la faire r
     "handleDateCellEdit doit passer la ligne MS Project du cache"
   );
 });
+
+// Colonne « Plans » : numéros (ID2) des lignes Planning_Projet liées à chaque tâche.
+const PLAN_CONFIG = {
+  grist: {
+    ...SYNC_CONFIG.grist,
+    planningSyncTable: {
+      ...SYNC_CONFIG.grist.planningSyncTable,
+      columns: {
+        ...SYNC_CONFIG.grist.planningSyncTable.columns,
+        planNumber: "ID2",
+        planTask: "Taches",
+      },
+      planNumberCandidates: ["ID2", "NumeroDocument"],
+      planTaskCandidates: ["Taches", "Tache"],
+    },
+  },
+};
+
+test("plans : chaque ligne MS Project reçoit les numéros des plans qui la pointent, triés et sans doublon", async () => {
+  const harness = createGristHarness({
+    Planning_Projet: {
+      id: [1, 2, 3, 4, 5, 6, 7],
+      Ligne_planning: ["12", 12, "12.0", "7", "12", "", "7"],
+      Nom_XML: ["Fichier A", "Fichier A", "Fichier A", "Fichier A", "Fichier B", "Fichier A", "Fichier A"],
+      ID2: ["P-110", "P-102", "P-110", "P-050", "P-999", "P-000", null],
+      Taches: ["Voile R+1", "Dalle R+1", "", "Fondations", "Autre fichier", "Sans lien", "Sans numéro"],
+    },
+  });
+  const service = await loadService({ grist: harness.grist, fetch: harness.fetch, config: PLAN_CONFIG });
+
+  const plans = await service.fetchPlanNumbersByMsUniqueNumber("Fichier A");
+
+  assert.deepEqual(plans.get(service.toPlanningLinkKey("12")), [
+    { number: "P-102", task: "Dalle R+1" },
+    { number: "P-110", task: "Voile R+1" },
+  ]);
+  assert.deepEqual(plans.get(service.toPlanningLinkKey(7)), [
+    { number: "P-050", task: "Fondations" },
+    { number: "", task: "Sans numéro" },
+  ]);
+  assert.equal(plans.size, 2);
+  assert.deepEqual(harness.restCalls.map(({ tableName, filter }) => ({ tableName, filter })), [
+    { tableName: "Planning_Projet", filter: { Nom_XML: ["Fichier A"] } },
+  ]);
+});
+
+test("plans : REST injoignable, la table entière est relue et le fichier XML reste filtré", async () => {
+  const harness = createGristHarness({
+    Planning_Projet: {
+      id: [1, 2],
+      Ligne_planning: ["3", "3"],
+      Nom_XML: ["Fichier A", "Fichier B"],
+      ID2: ["P-1", "P-2"],
+      Taches: ["A", "B"],
+    },
+  });
+  const failingFetch = async () => { throw new Error("réseau coupé"); };
+  const service = await loadService({ grist: harness.grist, fetch: failingFetch, config: PLAN_CONFIG });
+
+  const plans = await service.fetchPlanNumbersByMsUniqueNumber("Fichier A");
+
+  assert.deepEqual(plans.get(service.toPlanningLinkKey("3")), [{ number: "P-1", task: "A" }]);
+});
+
+test("plans : sans nom de fichier ni synchronisation, Planning_Projet n'est pas lu", async () => {
+  const harness = createGristHarness({ Planning_Projet: { id: [1], Ligne_planning: ["1"] } });
+  const service = await loadService({ grist: harness.grist, fetch: harness.fetch, config: PLAN_CONFIG });
+  assert.equal((await service.fetchPlanNumbersByMsUniqueNumber("")).size, 0);
+
+  const disabled = await loadService({ grist: harness.grist, fetch: harness.fetch });
+  assert.equal((await disabled.fetchPlanNumbersByMsUniqueNumber("Fichier A")).size, 0);
+  assert.deepEqual(harness.fetchCalls, []);
+  assert.deepEqual(harness.restCalls, []);
+});

@@ -1610,7 +1610,9 @@ function buildGroupLabelElement(group) {
   status.className = "cell-team";
   status.textContent = String(group?.teamLabel ?? "");
 
-  [id, task, start, end, progress, status].forEach((cellEl) => {
+  const plans = buildPlanCellElement(group);
+
+  [id, task, start, end, progress, status, plans].forEach((cellEl) => {
     cellEl.setAttribute("draggable", "true");
   });
 
@@ -1635,8 +1637,152 @@ function buildGroupLabelElement(group) {
     event.stopPropagation();
   });
 
-  row.append(id, task, start, end, progress, status);
+  row.append(id, task, start, end, progress, status, plans);
   return row;
+}
+
+const PLAN_WITHOUT_NUMBER_LABEL = "(sans n°)";
+let planListPopoverEl = null;
+let planListAnchorEl = null;
+let planCellPopoverBound = false;
+
+function getPlanEntries(group) {
+  return Array.isArray(group?.planEntries) ? group.planEntries : [];
+}
+
+// Une seule ligne : le premier numéro, suivi de « … » quand d'autres plans utilisent la
+// tâche. La liste complète s'ouvre au clic.
+function buildPlanCellElement(group) {
+  const cell = document.createElement("div");
+  cell.className = "cell-plans";
+  const entries = getPlanEntries(group);
+  if (!entries.length) return cell;
+
+  const firstLabel = entries[0].number || PLAN_WITHOUT_NUMBER_LABEL;
+  cell.textContent = entries.length > 1 ? `${firstLabel}, …` : firstLabel;
+  cell.classList.add("has-plans");
+  cell.dataset.groupId = String(group?.id ?? "");
+  cell.title =
+    entries.length > 1
+      ? `${entries.length} plans utilisent cette ligne : cliquer pour voir la liste`
+      : "Cliquer pour voir le plan";
+  return cell;
+}
+
+function closePlanListPopover() {
+  planListAnchorEl?.classList.remove("is-plan-list-open");
+  planListAnchorEl = null;
+  if (planListPopoverEl) planListPopoverEl.hidden = true;
+}
+
+function ensurePlanListPopover() {
+  if (planListPopoverEl?.isConnected) return planListPopoverEl;
+  const popover = document.createElement("div");
+  popover.id = "ms-project-plan-list";
+  popover.className = "ms-plan-list-popover";
+  popover.setAttribute("role", "dialog");
+  popover.hidden = true;
+  document.body.appendChild(popover);
+  planListPopoverEl = popover;
+  return popover;
+}
+
+function placePlanListPopover(popover, anchorEl) {
+  const margin = 8;
+  const anchorRect = anchorEl.getBoundingClientRect();
+  const popoverRect = popover.getBoundingClientRect();
+  let left = anchorRect.left;
+  let top = anchorRect.bottom + 4;
+  if (left + popoverRect.width > window.innerWidth - margin) {
+    left = window.innerWidth - margin - popoverRect.width;
+  }
+  if (top + popoverRect.height > window.innerHeight - margin) {
+    top = Math.max(margin, anchorRect.top - 4 - popoverRect.height);
+  }
+  popover.style.left = `${Math.max(margin, left)}px`;
+  popover.style.top = `${top}px`;
+}
+
+function openPlanListPopover(cellEl, group) {
+  const entries = getPlanEntries(group);
+  if (!entries.length) return;
+
+  const popover = ensurePlanListPopover();
+  const lineLabel = String(group?.idLabel ?? "");
+  const title = entries.length > 1 ? `${entries.length} plans` : "1 plan";
+  popover.innerHTML = `
+    <div class="ms-plan-list-header">
+      <span>${escapeHtml(title)} · ligne ${escapeHtml(lineLabel)}</span>
+      <button type="button" class="ms-plan-list-close" aria-label="Fermer">×</button>
+    </div>
+    <ul class="ms-plan-list">
+      ${entries
+        .map(
+          (entry) => `
+        <li>
+          <span class="ms-plan-number">${escapeHtml(entry.number || PLAN_WITHOUT_NUMBER_LABEL)}</span>
+          ${entry.task ? `<span class="ms-plan-task">${escapeHtml(entry.task)}</span>` : ""}
+        </li>`
+        )
+        .join("")}
+    </ul>
+  `;
+  popover.setAttribute("aria-label", `Plans utilisant la ligne ${lineLabel}`);
+  popover.querySelector(".ms-plan-list-close")?.addEventListener("click", closePlanListPopover);
+
+  planListAnchorEl?.classList.remove("is-plan-list-open");
+  planListAnchorEl = cellEl;
+  cellEl.classList.add("is-plan-list-open");
+  popover.hidden = false;
+  placePlanListPopover(popover, cellEl);
+}
+
+function bindPlanCellPopover(containerEl) {
+  if (!containerEl || planCellPopoverBound) return;
+  planCellPopoverBound = true;
+
+  containerEl.addEventListener("click", (event) => {
+    const targetEl = event.target;
+    if (!(targetEl instanceof Element)) return;
+    const cellEl = targetEl.closest(".group-row-grid .cell-plans.has-plans");
+    if (!(cellEl instanceof HTMLElement) || !containerEl.contains(cellEl)) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (planListAnchorEl === cellEl && planListPopoverEl && !planListPopoverEl.hidden) {
+      closePlanListPopover();
+      return;
+    }
+    const group = groupsDataSet ? groupsDataSet.get(cellEl.dataset.groupId) : null;
+    openPlanListPopover(cellEl, group);
+  });
+
+  document.addEventListener(
+    "mousedown",
+    (event) => {
+      if (!planListPopoverEl || planListPopoverEl.hidden) return;
+      const targetEl = event.target;
+      if (targetEl instanceof Node && planListPopoverEl.contains(targetEl)) return;
+      if (targetEl instanceof Element && targetEl.closest(".cell-plans.has-plans")) return;
+      closePlanListPopover();
+    },
+    true
+  );
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closePlanListPopover();
+  });
+  // La liste suit sa cellule : si la grille défile, elle se ferme plutôt que de flotter.
+  document.addEventListener(
+    "scroll",
+    (event) => {
+      if (planListPopoverEl && event.target instanceof Node && planListPopoverEl.contains(event.target)) {
+        return;
+      }
+      closePlanListPopover();
+    },
+    true
+  );
+  window.addEventListener("resize", closePlanListPopover);
 }
 
 function getTimelineContainer() {
@@ -1957,6 +2103,7 @@ export function renderMsProjectTimeline({ groups, items }) {
     bindDebugTimelineEvents();
     bindHoverTooltip(container);
     bindDateCellEditing(container);
+    bindPlanCellPopover(container);
     bindRowDragging(container);
   }
 
@@ -2062,6 +2209,7 @@ export function bindTimelineToolbar({ onSortChange = null } = {}) {
 }
 
 export function clearMsProjectTimeline() {
+  closePlanListPopover();
   if (groupsDataSet) groupsDataSet.clear();
   if (itemsDataSet) itemsDataSet.clear();
   groupRecordFingerprints.clear();
