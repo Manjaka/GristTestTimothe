@@ -89,6 +89,7 @@ import {
   readFloorLinks,
 } from "../services/structureLinkModel.js";
 import { controlTaskChoices, planControlTask } from "../services/syntheseControlChoice.js";
+import { planFillUndatedTasks } from "../services/syntheseFillDates.js";
 import { remember } from "../utils/remember.js";
 import { sameValue } from "../utils/sameValue.js";
 
@@ -129,6 +130,8 @@ const MESSAGES = Object.freeze({
   storeyAddZoneFiltered: "Retirez le filtre de zone pour ajouter une zone à cet étage.",
   storeyInAllZones: "Toutes les zones du projet ont déjà cet étage.",
   storeyAddFiltered: "Retirez le filtre de zone pour ajouter un étage.",
+  fillNotReady: "Les tâches ne sont pas encore chargées : réessayez dans un instant.",
+  fillNothing: "Aucune tâche sans date à compléter : chaque tâche vide est déjà datée, ou aucune tâche datée ne la suit dans son étage.",
 });
 
 // « 2 zones », « 1 zone ».
@@ -1700,6 +1703,45 @@ export function createSyntheseTasksController({
     }).then(() => outcome);
   }
 
+  // Bouton « Compléter les dates » : dans chaque étage affiché (filtre de zone du bandeau compris),
+  // une tâche sans date prend pour Début et Fin le Début de la tâche qui la suit (voir
+  // planFillUndatedTasks). Une seule écriture, après confirmation ; les tâches liées en aval ne
+  // sont pas recalculées : elles sont déjà datées.
+  function fillUndatedTasks() {
+    if (!isEditable()) {
+      refuseLocked();
+      return Promise.resolve(false);
+    }
+    if (!loaded || readError) {
+      setStatus(MESSAGES.fillNotReady, "error");
+      return Promise.resolve(false);
+    }
+    const plan = planFillUndatedTasks(sections);
+    if (!plan.changes.size) {
+      info(MESSAGES.fillNothing);
+      return Promise.resolve(false);
+    }
+    const count = plan.changes.size;
+    const scope = zoneFilter ? `de la zone « ${zoneFilter} »` : "de toutes les zones";
+    const leftNote = plan.left
+      ? `\n\n${plan.left} tâche${plan.left > 1 ? "s" : ""} sans date resteront vides : aucune tâche datée ne les suit dans leur étage.`
+      : "";
+    const question = `Compléter ${count} tâche${count > 1 ? "s" : ""} sans date ${scope} ?\n\n` +
+      "Chacune prend pour Début et pour Fin le Début de la tâche qui la suit dans son étage. " +
+      `Les tâches déjà datées ne changent pas.${leftNote}`;
+    if (!confirm(question)) return Promise.resolve(false);
+    const changes = withParallelRealign(plan.changes);
+    clearStatus();
+    let done = false;
+    return submit(createOp({ changes, actions: buildUpdateActions(changes) }), {
+      onSuccess: () => {
+        done = true;
+        info(`${count} tâche${count > 1 ? "s" : ""} sans date complétée${count > 1 ? "s" : ""}.`);
+      },
+      onFailure: (error, dropped) => fail("Dates non complétées :", error, dropped),
+    }).then(() => done);
+  }
+
   function toggleZone(zoneKey) {
     if (collapsedZoneKeys.has(zoneKey)) collapsedZoneKeys.delete(zoneKey);
     else collapsedZoneKeys.add(zoneKey);
@@ -1865,5 +1907,6 @@ export function createSyntheseTasksController({
       };
     },
     applyControlTask,
+    fillUndatedTasks,
   };
 }

@@ -2608,6 +2608,24 @@ function bindStructureLinkDialog() {
     });
 }
 
+// Bouton « Compléter les dates » de la vue Synthese : les tâches sans date de chaque étage affiché
+// prennent le Début de la tâche qui les suit (voir fillUndatedTasks du tableau de tâches). Le
+// tableau refuse, avec son message, quand « Editer » n'est pas actif ou le service en lecture seule.
+function bindSyntheseFillDates() {
+  if (EMBEDDED_PLANNING_SYNC_MODE) return;
+  const button = document.getElementById("syntheseFillDatesBtn");
+  if (!button) return;
+  button.addEventListener("click", async () => {
+    if (!syntheseTasks || button.disabled) return;
+    button.disabled = true;
+    try {
+      await syntheseTasks.fillUndatedTasks();
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 // Vue Global : le planning Synthèse et le planning Structure du projet dans un même tableau,
 // en lecture seule. Le bouton « Global » du bandeau l'affiche à la place du planning du service
 // choisi ; ses deux tables sont lues pour le projet, tous services confondus.
@@ -2712,6 +2730,7 @@ async function bootstrap() {
     bindStructureLinkDialog();
     bindGlobalSpace();
     bindSyntheseLayoutToggle();
+    bindSyntheseFillDates();
     bindSyntheseParameterDialog();
     bindSharedProjectZones();
     bindAddZoneModal();

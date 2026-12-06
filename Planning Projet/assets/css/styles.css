@@ -2034,6 +2034,26 @@ body:not(.is-synthese-space) #structureLinkToggle {
   display: none !important;
 }
 
+/* Bouton « Compléter les dates » : même allure que « Lien Structure », dans la vue Synthese
+   seulement (jamais en Global ni intégré). */
+#toolbar .planning-synthese-fill-dates-toggle {
+  border-color: #b7c7d9;
+  font-weight: 700;
+  color: #23415f;
+  box-shadow: inset 0 0 0 1px rgba(35, 65, 95, 0.05);
+}
+
+#toolbar .planning-synthese-fill-dates-toggle:hover:not(:disabled) {
+  border-color: #7fa7cf;
+  background-color: #f1f7ff;
+}
+
+body:not(.is-synthese-space) #syntheseFillDatesBtn,
+body.is-global-space #syntheseFillDatesBtn,
+body.planning-sync-embedded #syntheseFillDatesBtn {
+  display: none !important;
+}
+
 /* Bouton « Paramètre » (modèle d'étage du projet) : même allure que « Lien Structure », visible
    dans la vue Synthese seulement (jamais en Global ni intégré). */
 #toolbar .planning-synthese-parametre-toggle {
