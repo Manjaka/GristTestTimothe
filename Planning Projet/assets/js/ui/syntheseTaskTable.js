@@ -591,11 +591,13 @@ export function createSyntheseTaskTable(host, {
     });
   }
 
-  // Nouvelle largeur d'une colonne (et du tableau, qui la suit).
+  // Nouvelle largeur d'une colonne (et du tableau, qui la suit). La largeur du tableau d'abord : elle
+  // lit la place disponible, ce qui, après des largeurs déjà posées, forcerait le navigateur à refaire
+  // la mise en page sur-le-champ, à chaque mouvement de souris.
   function resizeColumn(next, { persist = false } = {}) {
     columnWidths = next.widths;
-    applyColumnWidths();
     applyWidth(next.leftWidth, { persist });
+    applyColumnWidths();
     if (persist) storeColumnWidths(columnWidths, columnWidthsKey);
   }
 
@@ -1271,17 +1273,32 @@ export function createSyntheseTaskTable(host, {
       // Pointeur déjà relâché.
     }
     root.classList.add("is-resizing");
-    const onMove = (moveEvent) => resizeColumn(dragVisibleColumn(start, field, moveEvent.clientX - startX));
+    // Le Gantt garde son dessin pendant le glisser et le refait une fois, au relâchement.
+    gantt?.hold?.();
+    let ended = false;
+    const onMove = (moveEvent) => {
+      // Bouton relâché sans pointerup reçu (capture refusée) : le glisser est fini.
+      if (!(moveEvent.buttons & 1)) {
+        onEnd();
+        return;
+      }
+      resizeColumn(dragVisibleColumn(start, field, moveEvent.clientX - startX));
+    };
     const onEnd = () => {
+      if (ended) return;
+      ended = true;
       handle.removeEventListener("pointermove", onMove);
       handle.removeEventListener("pointerup", onEnd);
       handle.removeEventListener("pointercancel", onEnd);
+      handle.removeEventListener("lostpointercapture", onEnd);
       root.classList.remove("is-resizing");
       resizeColumn({ widths: columnWidths, leftWidth }, { persist: true });
+      gantt?.release?.();
     };
     handle.addEventListener("pointermove", onMove);
     handle.addEventListener("pointerup", onEnd);
     handle.addEventListener("pointercancel", onEnd);
+    handle.addEventListener("lostpointercapture", onEnd);
   });
 
   // Double-clic sur une poignée : la colonne reprend sa largeur par défaut.
@@ -1307,17 +1324,32 @@ export function createSyntheseTaskTable(host, {
       // Pointeur déjà relâché.
     }
     root.classList.add("is-resizing");
-    const onMove = (moveEvent) => applyWidth(startWidth + moveEvent.clientX - startX);
+    // Le Gantt garde son dessin pendant le glisser et le refait une fois, au relâchement.
+    gantt?.hold?.();
+    let ended = false;
+    const onMove = (moveEvent) => {
+      // Bouton relâché sans pointerup reçu (capture refusée) : le glisser est fini.
+      if (!(moveEvent.buttons & 1)) {
+        onEnd();
+        return;
+      }
+      applyWidth(startWidth + moveEvent.clientX - startX);
+    };
     const onEnd = () => {
+      if (ended) return;
+      ended = true;
       splitter.removeEventListener("pointermove", onMove);
       splitter.removeEventListener("pointerup", onEnd);
       splitter.removeEventListener("pointercancel", onEnd);
+      splitter.removeEventListener("lostpointercapture", onEnd);
       root.classList.remove("is-resizing");
       applyWidth(leftWidth, { persist: true });
+      gantt?.release?.();
     };
     splitter.addEventListener("pointermove", onMove);
     splitter.addEventListener("pointerup", onEnd);
     splitter.addEventListener("pointercancel", onEnd);
+    splitter.addEventListener("lostpointercapture", onEnd);
   });
 
   splitter.addEventListener("keydown", (event) => {

@@ -39,6 +39,9 @@ const SEGMENT_LABEL_PAD_PX = 4;
 // au-delà duquel le dessin est refait, les très grandes abscisses perdant en précision.
 const MAX_CONTENT_DRIFT_PX = 0.05;
 const MAX_CONTENT_SHIFT_PX = 100000;
+// Lignes dessinées au-dessus et au-dessous de la partie visible : au moins un écran, pour que le
+// défilement ne redessine qu'en sortant de cette marge.
+const MIN_BAND_MARGIN_ROWS = 20;
 
 // Pointe pleine d'une flèche, selon sa direction.
 const LINK_HEADS = Object.freeze({
@@ -88,6 +91,10 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
   // Échelle avec laquelle les flèches et les barres en place ont été dessinées ; null quand
   // elles sont à refaire (nouvelles lignes, panneau masqué).
   let drawnContent = null;
+  // Gantt tenu (glisser d'une colonne ou du séparateur) : il garde son dessin, et retient qu'un
+  // dessin a été demandé pour le faire une seule fois au relâchement.
+  let held = false;
+  let drawWanted = false;
 
   const scaleSvg = svgElement("svg", { class: "stg-scale", "aria-hidden": "true" });
   const layerSvg = svgElement("svg", { class: "stg-layer", "aria-hidden": "true" });
@@ -316,13 +323,40 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
     backdropGroup.replaceChildren(...nodes);
   }
 
-  // Flèches puis barres de toutes les lignes, à l'échelle donnée.
-  function drawContent(scale) {
+  // Flèches puis barres à l'échelle donnée : celles de la bande de lignes `rows`, ou de toutes les
+  // lignes sans bande.
+  function drawContent(scale, rows) {
     const nodes = [];
-    buildGanttLinks(lines, scale, { rowHeight }).forEach((link) => nodes.push(...drawLink(link)));
-    buildGanttShapes(lines, scale, { rowHeight }).forEach((shape) => nodes.push(...drawShape(shape)));
+    buildGanttLinks(lines, scale, { rowHeight, rows }).forEach((link) => nodes.push(...drawLink(link)));
+    buildGanttShapes(lines, scale, { rowHeight, rows }).forEach((shape) => nodes.push(...drawShape(shape)));
     contentGroup.replaceChildren(...nodes);
-    drawnContent = { start: scale.start, span: scale.end - scale.start, width: scale.width };
+    drawnContent = { start: scale.start, span: scale.end - scale.start, width: scale.width, rows };
+  }
+
+  // Lignes visibles dans le conteneur défilant ({ first, last }), ou null quand sa hauteur est
+  // inconnue (rien n'est alors limité).
+  function visibleRows() {
+    if (!lines.length) return null;
+    const view = interactionHost.getBoundingClientRect();
+    if (!(view.height > 0)) return null;
+    const layerTop = layerHost.getBoundingClientRect().top;
+    const lastRow = lines.length - 1;
+    const first = Math.min(lastRow, Math.max(0, Math.floor((view.top - layerTop) / rowHeight)));
+    const last = Math.min(lastRow, Math.ceil((view.bottom - layerTop) / rowHeight) - 1);
+    return { first, last: Math.max(first, last) };
+  }
+
+  // Bande à dessiner autour des lignes visibles : une marge d'au moins un écran de chaque côté.
+  function bandAround(visible) {
+    if (!visible) return null;
+    const margin = Math.max(MIN_BAND_MARGIN_ROWS, visible.last - visible.first + 1);
+    return { first: Math.max(0, visible.first - margin), last: Math.min(lines.length - 1, visible.last + margin) };
+  }
+
+  // Les formes en place couvrent-elles les lignes visibles ? Toujours quand tout est dessiné.
+  function coversVisible(rows, visible) {
+    if (!rows) return true;
+    return Boolean(visible) && visible.first >= rows.first && visible.last <= rows.last;
   }
 
   // Décalage qui amène les flèches et les barres en place à l'échelle donnée, ou null quand il
@@ -340,6 +374,10 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
 
   function draw() {
     frame = 0;
+    if (held) {
+      drawWanted = true;
+      return;
+    }
     const height = lines.length * rowHeight;
     layerHost.style.height = `${height}px`;
     const width = layerHost.clientWidth;
@@ -356,9 +394,10 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
     setAttributeIfChanged(layerSvg, "width", px(scale.width));
     setAttributeIfChanged(layerSvg, "height", height);
     drawBackdrop(scale, height);
-    let shift = contentShift(scale);
+    const visible = visibleRows();
+    let shift = drawnContent && coversVisible(drawnContent.rows, visible) ? contentShift(scale) : null;
     if (shift == null) {
-      drawContent(scale);
+      drawContent(scale, bandAround(visible));
       shift = 0;
     }
     setAttributeIfChanged(contentGroup, "transform", `translate(${px(shift)} 0)`);
@@ -366,6 +405,10 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
 
   // Un seul dessin par image, quel que soit le nombre de demandes (lignes, période, taille).
   function schedule() {
+    if (held) {
+      drawWanted = true;
+      return;
+    }
     if (frame) return;
     frame = window.requestAnimationFrame(draw);
   }
@@ -440,6 +483,12 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
 
   subscribe(() => schedule());
 
+  // Défilement du tableau : la bande dessinée n'est refaite qu'en sortant de sa marge.
+  interactionHost.addEventListener("scroll", () => {
+    if (!drawnContent?.rows || coversVisible(drawnContent.rows, visibleRows())) return;
+    schedule();
+  }, { passive: true });
+
   // Toute variation de largeur du panneau (séparateur, fenêtre, barre de défilement qui
   // apparaît) redessine ; les changements de hauteur, dus au dessin lui-même, sont ignorés.
   if (typeof ResizeObserver === "function") {
@@ -459,6 +508,18 @@ export function createSyntheseGantt({ headHost, layerHost, interactionHost, rowH
       schedule();
     },
     resize() {
+      schedule();
+    },
+    // Glisser d'une colonne ou du séparateur : plus aucun dessin jusqu'au relâchement.
+    hold() {
+      held = true;
+    },
+    // Fin du glisser : un seul dessin, s'il en a été demandé un pendant la tenue.
+    release() {
+      if (!held) return;
+      held = false;
+      if (!drawWanted) return;
+      drawWanted = false;
       schedule();
     },
   };
