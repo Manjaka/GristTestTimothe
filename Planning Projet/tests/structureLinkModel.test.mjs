@@ -219,9 +219,11 @@ test("état du lien de chaque étage, date 0 Prev et étages servis de chaque co
     floor(3, zone, "C", "3001"), // pas de fond de plan
     floor(4, zone, "D", "3002"), fondDePlan(40, "D", null), // pas de 0 Prev, même diffusé à l'indice 0
     floor(5, zone, "E", "3001"), fondDePlan(50, "E", "2025-11-27"), // à jour
-    floor(6, zone, "F", "3001"), fondDePlan(60, "F", "2026-01-02"), // autre date
+    floor(6, zone, "F", "3001"), fondDePlan(60, "F", "2025-11-20"), // avant le 0 Prev
     floor(7, zone, "G", "3001"), fondDePlan(70, "G", null), // pas encore daté
     floor(8, zone, "H", "3003"), fondDePlan(80, "H", "2025-12-01"), // 0 Prev un samedi : à jour le lundi
+    floor(9, zone, "I", "3001"), fondDePlan(90, "I", "2026-01-02"), // après le 0 Prev : permis
+    floor(10, zone, "J", "3003"), fondDePlan(100, "J", "2025-11-28"), // la veille du 0 Prev (vendredi)
   ];
   const projectRows = [
     coffrage(20, zone, "3001", "PH A"),
@@ -244,6 +246,8 @@ test("état du lien de chaque étage, date 0 Prev et étages servis de chaque co
     F: LINK_STATES.stale,
     G: LINK_STATES.stale,
     H: LINK_STATES.current,
+    I: LINK_STATES.current,
+    J: LINK_STATES.stale,
   });
   assert.equal(byName.A.formworkNumber, "");
   assert.deepEqual([byName.B.formworkNumber, byName.B.formwork], ["9999", null]);
@@ -255,7 +259,7 @@ test("état du lien de chaque étage, date 0 Prev et étages servis de chaque co
   const formworks = Object.fromEntries(section.formworks.map((item) => [item.number, item]));
   assert.equal(iso(formworks["3001"].issueDate), "2025-11-27");
   assert.equal(formworks["3002"].issueDate, null);
-  assert.deepEqual(formworks["3001"].floorNames.slice().sort(), ["C", "E", "F", "G"]);
+  assert.deepEqual(formworks["3001"].floorNames.slice().sort(), ["C", "E", "F", "G", "I"]);
   assert.deepEqual(formworks["3002"].floorNames, ["D"]);
   assert.equal(formworks["3001"].zoneKey, zoneKeyOf(zone));
 });

@@ -313,7 +313,7 @@ export function createStructureLinkDialog({ dialog, title, status, body, closeBu
       if (!floor.plan) return `${linked}. Aucune date posée : l'étage n'a pas de tâche « FOND DE PLAN DE SYNTHESE ».`;
       if (!formwork.issueDate) return `${linked}. La date sera à reprendre quand le 0 Prev sera renseigné.`;
       if (findFloor(zoneKey, floorKey)?.state === LINK_STATES.current) {
-        return `${linked} : le fond de plan débute déjà à la date du 0 Prev.`;
+        return `${linked} : le fond de plan débute déjà au 0 Prev ou après.`;
       }
       return `${linked}. L'étage a déjà des dates, elles ne sont pas changées : cliquez sur « ${MESSAGES.refresh} » pour reprendre le 0 Prev.`;
     });

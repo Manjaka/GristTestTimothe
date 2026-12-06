@@ -123,5 +123,5 @@ export function projectRows() {
 
 export function planRows() {
   const plan = (number, date) => ({ Type_document: "COFFRAGE", NumeroDocument: number, Indice: "Prev 0", DateDiffusion: date, Service: "Structure" });
-  return [plan("3022", "2026-01-02"), plan("3031", "2025-11-27")];
+  return [plan("3022", "2026-01-02"), plan("3031", "2026-01-09")];
 }

@@ -160,7 +160,7 @@ test("fond de plan : à mettre à jour, sans fond de plan, sans 0 Prev, à jour"
   ]);
   assert.equal(
     stale.alerts[0].title,
-    "Le fond de plan de synthèse ne démarre pas à la date 0 Prev du coffrage 3032 (Jeu 27/11/25).",
+    "Le fond de plan de synthèse doit démarrer au plus tôt à la date 0 Prev du coffrage 3032 (Jeu 27/11/25).",
   );
   assert.ok(checkFloor({ link: linked("noPlan") }).unverifiable.includes("pas de tâche « FOND DE PLAN DE SYNTHESE » dans l'étage"));
   assert.ok(checkFloor({ link: linked("waiting") }).unverifiable.includes("le coffrage 3032 n'a pas de date 0 Prev"));

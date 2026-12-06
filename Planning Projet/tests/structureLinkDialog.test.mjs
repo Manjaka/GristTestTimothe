@@ -385,9 +385,9 @@ test("étage sans fond de plan : le lien seul, aucune date posée", async () => 
 // Une date déjà saisie n'est jamais changée par le dépôt : seul « Mettre à jour » la change.
 test("étage déjà daté : le dépôt n'envoie que le lien, la date attend « Mettre à jour »", async () => {
   const env = setup({
-    rows: syntheseRows({ planStart: "2026-01-02" }),
+    rows: syntheseRows({ planStart: "2025-11-20" }),
     applyLink: (request, source) => {
-      source.rows = syntheseRows({ ss1Link: "3001", planStart: request.date ? "2025-11-27" : "2026-01-02" });
+      source.rows = syntheseRows({ ss1Link: "3001", planStart: request.date ? "2025-11-27" : "2025-11-20" });
       return Promise.resolve({ ok: true });
     },
   });
@@ -402,7 +402,7 @@ test("étage déjà daté : le dépôt n'envoie que le lien, la date attend « M
   );
   assert.ok(!env.status.classes.has("is-error"));
   const floor = floorElement(env, "zone1", "ss1");
-  assert.deepEqual(textsOf(floor, "structure-link-plan"), ["Fond de plan : début Ven 02/01/26"], "date gardée");
+  assert.deepEqual(textsOf(floor, "structure-link-plan"), ["Fond de plan : début Jeu 20/11/25"], "date gardée");
   assert.deepEqual(textsOf(floor, "structure-link-link"), ["3001 — PH SS1 · à mettre à jour : 0 Prev le Jeu 27/11/25"]);
   dispatch(actionOf(floor, "refresh"), "click");
   assert.equal(env.requests.length, 2);
@@ -450,12 +450,12 @@ test("étage déjà à la date du 0 Prev : le lien seul, dit à jour", async () 
   dragOnto(env, "3001", floorElement(env, "zone1", "ss1"));
   assert.deepEqual(env.requests, [{ zoneKey: "zone1", floorKey: "ss1", formworkNumber: "3001" }]);
   await flush();
-  assert.equal(env.status.textContent, "SS1 lié au coffrage 3001 : le fond de plan débute déjà à la date du 0 Prev.");
+  assert.equal(env.status.textContent, "SS1 lié au coffrage 3001 : le fond de plan débute déjà au 0 Prev ou après.");
   assert.deepEqual(textsOf(floorElement(env, "zone1", "ss1"), "structure-link-link"), ["3001 — PH SS1 · à jour"]);
 });
 
 test("étage déjà daté, coffrage sans 0 Prev : le lien seul, la date viendra", async () => {
-  const env = setup({ rows: syntheseRows({ planStart: "2026-01-02" }) });
+  const env = setup({ rows: syntheseRows({ planStart: "2025-11-20" }) });
   await env.controller.open();
   dragOnto(env, "3002", floorElement(env, "zone1", "ss1"));
   assert.deepEqual(env.requests, [{ zoneKey: "zone1", floorKey: "ss1", formworkNumber: "3002" }]);
@@ -497,7 +497,7 @@ test("glisser abandonné : les repères disparaissent", async () => {
 
 test("« Mettre à jour » : la date 0 Prev est renvoyée au tableau, sans toucher au lien", async () => {
   const env = setup({
-    rows: syntheseRows({ ss1Link: "3001", planStart: "2026-01-02" }),
+    rows: syntheseRows({ ss1Link: "3001", planStart: "2025-11-20" }),
     applyLink: (request, source) => {
       source.rows = syntheseRows({ ss1Link: "3001", planStart: "2025-11-27" });
       return Promise.resolve({ ok: true });
@@ -618,7 +618,7 @@ test("redessin impossible après une écriture réussie : dit à part, l'écritu
 });
 
 test("projet changé sous la fenêtre ouverte : rien n'est envoyé, puis la fenêtre se ferme", async () => {
-  const env = setup({ rows: syntheseRows({ ss1Link: "3001", planStart: "2026-01-02" }) });
+  const env = setup({ rows: syntheseRows({ ss1Link: "3001", planStart: "2025-11-20" }) });
   await env.controller.open();
   env.controller.closeIfStale();
   assert.equal(env.dialog.open, true, "même projet : la fenêtre reste ouverte");

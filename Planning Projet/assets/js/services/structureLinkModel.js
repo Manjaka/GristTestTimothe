@@ -42,7 +42,8 @@ const PLAN_COLUMNS = Object.freeze({
 });
 
 // État du lien d'un étage : pas de lien ; coffrage introuvable ; étage sans fond de plan ;
-// coffrage sans date 0 Prev ; fond de plan à la date 0 Prev ; fond de plan à une autre date.
+// coffrage sans date 0 Prev ; fond de plan qui démarre à la date 0 Prev ou après (on peut
+// commencer après le 0 Prev) ; fond de plan qui démarre avant la date 0 Prev, ou pas encore daté.
 export const LINK_STATES = Object.freeze({
   none: "none",
   missing: "missing",
@@ -72,8 +73,9 @@ function compareNatural(left, right) {
   return NATURAL_COLLATOR.compare(left, right);
 }
 
-function isSameDay(left, right) {
-  return left instanceof Date && right instanceof Date && left.getTime() === right.getTime();
+// Le fond de plan démarre au plus tôt le jour attendu : le jour même ou plus tard.
+function isOnOrAfter(start, expected) {
+  return start instanceof Date && expected instanceof Date && start.getTime() >= expected.getTime();
 }
 
 function floorId(zoneKey, floorKey) {
@@ -301,7 +303,7 @@ function linkStateOf({ number, formwork, plan, expectedStart }) {
   if (!formwork) return LINK_STATES.missing;
   if (!plan) return LINK_STATES.noPlan;
   if (!expectedStart) return LINK_STATES.waiting;
-  return isSameDay(plan.start, expectedStart) ? LINK_STATES.current : LINK_STATES.stale;
+  return isOnOrAfter(plan.start, expectedStart) ? LINK_STATES.current : LINK_STATES.stale;
 }
 
 // Les zones du projet (celles de tous les services, une seule par graphie, triées), chacune

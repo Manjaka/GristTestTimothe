@@ -151,7 +151,7 @@ export function checkFloor({ tasks = [], link = null, controls = new Map(), limi
     result.passed += 1;
   }
 
-  // 3. Le fond de plan démarre à la date 0 Prev du coffrage.
+  // 3. Le fond de plan démarre au plus tôt à la date 0 Prev du coffrage (le jour même ou après).
   if (state === "stale") {
     result.alerts.push({
       code: "stale",
@@ -159,7 +159,7 @@ export function checkFloor({ tasks = [], link = null, controls = new Map(), limi
       tone: "warn",
       days: 0,
       text: `à mettre à jour : 0 Prev le ${formatDate(link.formwork?.issueDate)}`,
-      title: `Le fond de plan de synthèse ne démarre pas à la date 0 Prev du coffrage ${number} (${formatDate(link.formwork?.issueDate)}).`,
+      title: `Le fond de plan de synthèse doit démarrer au plus tôt à la date 0 Prev du coffrage ${number} (${formatDate(link.formwork?.issueDate)}).`,
     });
   } else if (state === "noPlan") {
     result.unverifiable.push("pas de tâche « FOND DE PLAN DE SYNTHESE » dans l'étage");

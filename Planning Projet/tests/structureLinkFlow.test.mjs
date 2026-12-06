@@ -24,7 +24,7 @@ function all(node, className) {
 // Zone Z2A, étage SS1 du modèle (ligne-étage 201, RECEPTION 202, FOND DE PLAN 204) ; côté
 // Structure, le coffrage 3021 de la même zone, avec un 0 Prev au jeudi 27/11/25. Par défaut,
 // l'étage sort du modèle, sans aucune date.
-async function setup({ floorRows = templateRows({ zoneName: "Zone Z2A" }) } = {}) {
+async function setup({ floorRows = templateRows({ zoneName: "Zone Z2A" }), issueDate = "2025-11-27" } = {}) {
   const state = { currentProject: { name: "HOTEL DIEU", names: ["HOTEL DIEU"] }, accessMode: "editable" };
   const rows = floorRows.map((row) => ({ ...row, Lien_Structure: "" }));
   const context = {
@@ -76,7 +76,7 @@ async function setup({ floorRows = templateRows({ zoneName: "Zone Z2A" }) } = {}
         { id: 900, NomProjet: "HOTEL DIEU", Taches: "PH SS1 - COF", Zone: "Zone Z2A", Service: "Structure", Type_doc: "COFFRAGE", ID2: "3021" },
       ],
       planRows: [
-        { Type_document: "COFFRAGE", NumeroDocument: "3021", Indice: "Prev 0", DateDiffusion: "2025-11-27", Service: "Structure" },
+        { Type_document: "COFFRAGE", NumeroDocument: "3021", Indice: "Prev 0", DateDiffusion: issueDate, Service: "Structure" },
       ],
     }),
     getSource: () => tasks.getStructureLinkSource(),
@@ -143,8 +143,10 @@ test("étage daté seulement sur une tâche plus loin : le dépôt n'écrit que 
   assert.deepEqual(env.writes[1][0].slice(0, 3), ["UpdateRecord", "Planning_Projet", 202], "« Mettre à jour » pose la date");
 });
 
+// Le fond de plan du modèle daté démarre le 02/01/26 : un 0 Prev plus tard (09/01/26) le
+// met « à mettre à jour » (il ne peut pas démarrer avant le 0 Prev).
 test("étage déjà daté : le dépôt n'écrit que le lien ; « Mettre à jour » pose ensuite la date et la cascade", async () => {
-  const env = await setup({ floorRows: datedRows({ zoneName: "Zone Z2A" }) });
+  const env = await setup({ floorRows: datedRows({ zoneName: "Zone Z2A" }), issueDate: "2026-01-09" });
   const linkTexts = () => all(env.elements.body, "structure-link-link").map((element) => element.textContent);
   await dropFormworkOnFloor(env);
   assert.deepEqual(env.writes, [
@@ -154,15 +156,15 @@ test("étage déjà daté : le dépôt n'écrit que le lien ; « Mettre à jour 
     all(env.elements.body, "structure-link-plan").map((element) => element.textContent),
     ["Fond de plan : début Ven 02/01/26"]
   );
-  assert.deepEqual(linkTexts(), ["3021 — PH SS1 - COF · à mettre à jour : 0 Prev le Jeu 27/11/25"]);
+  assert.deepEqual(linkTexts(), ["3021 — PH SS1 - COF · à mettre à jour : 0 Prev le Ven 09/01/26"]);
   const refresh = all(env.elements.body, "structure-link-action").find((button) => button.dataset.action === "refresh");
   dispatch(refresh, "click");
   await flush();
   assert.equal(env.writes.length, 2);
   const [anchor, cascade] = env.writes[1];
   assert.deepEqual(anchor, ["UpdateRecord", "Planning_Projet", 202, {
-    Diff_coffrage: "2025-11-27",
-    Diff_armature: "2025-11-27",
+    Diff_coffrage: "2026-01-09",
+    Diff_armature: "2026-01-09",
     Duree_1: 0,
   }]);
   assert.ok(cascade[2].includes(204), "FOND DE PLAN suit par son lien");

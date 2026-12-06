@@ -187,7 +187,7 @@ test("états sans retard : cohérent, à mettre à jour, non lié, terminé, rie
   const { lines } = model({ toggledKeys: new Set(["level:101", "type:/ndc"]) });
   assert.deepEqual(lineOf(lines, "level:112").state.parts, [{ text: "✓ cohérent", tone: "ok" }]);
   assert.deepEqual(texts(lineOf(lines, "level:101")), ["à mettre à jour"]);
-  assert.deepEqual(texts(lineOf(lines, "floor:zone1batbc/ss1")), ["à mettre à jour : 0 Prev le Jeu 27/11/25"]);
+  assert.deepEqual(texts(lineOf(lines, "floor:zone1batbc/ss1")), ["à mettre à jour : 0 Prev le Ven 09/01/26"]);
   assert.deepEqual(texts(lineOf(lines, "zone:zone1batbc")), ["1 à mettre à jour"]);
   assert.deepEqual(lineOf(lines, "floor:zone2batb/rp1").state.parts, [{ text: "non lié à un coffrage", tone: "muted" }]);
   assert.deepEqual(texts(lineOf(lines, "doc:142")), ["terminé (retard 8 j)"]);
